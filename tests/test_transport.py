@@ -167,7 +167,7 @@ class TestFirstRunSignals:
             assert route.call_count == 1
 
     def test_missing_key_warns_without_debug(self, caplog):
-        with respx.mock() as router:
+        with respx.mock():
             with caplog.at_level("WARNING", logger="bugstack"):
                 transport = Transport(endpoint="https://api.test.dev/first-run", api_key="")
                 transport.shutdown()
