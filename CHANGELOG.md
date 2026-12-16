@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- An error captured just before a short-lived process exits (a script, a cron
+  job, a management command) is now sent. Shutdown used to stop the worker
+  without sending what was still queued.
+- A missing `BUGSTACK_API_KEY` is logged as a warning at init, and a rejected
+  key (HTTP 401 or 403) is logged once, whatever `debug` is set to. Both were
+  silent before, so a new install could send nothing with no sign why.
+- A rejected key is no longer retried.
+
 ## [1.3.0] - 2026-11-23
 
 ### Added

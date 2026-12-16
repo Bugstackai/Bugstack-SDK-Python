@@ -152,3 +152,36 @@ class TestTransportAsync:
 
             assert result is True
             assert call_count >= 2
+
+
+class TestFirstRunSignals:
+    """A new install must say why nothing arrives, and must not lose the error
+    a short-lived process raised just before it exits."""
+
+    def test_shutdown_sends_what_is_still_queued(self):
+        with respx.mock() as router:
+            route = router.post("https://api.test.dev/first-run").mock(return_value=httpx.Response(200))
+            transport = Transport(endpoint="https://api.test.dev/first-run", api_key="bs_test_key")
+            transport.enqueue({"test": True})
+            transport.shutdown()  # no sleep: a script that errors and exits
+            assert route.call_count == 1
+
+    def test_missing_key_warns_without_debug(self, caplog):
+        with respx.mock():
+            with caplog.at_level("WARNING", logger="bugstack"):
+                transport = Transport(endpoint="https://api.test.dev/first-run", api_key="")
+                transport.shutdown()
+        assert "No API key" in caplog.text
+
+    def test_rejected_key_warns_once_and_is_not_retried(self, caplog):
+        with respx.mock() as router:
+            route = router.post("https://api.test.dev/first-run").mock(return_value=httpx.Response(401))
+            with caplog.at_level("WARNING", logger="bugstack"):
+                transport = Transport(
+                    endpoint="https://api.test.dev/first-run", api_key="wrong", max_retries=3
+                )
+                transport.enqueue({"a": 1})
+                transport.enqueue({"b": 2})
+                transport.shutdown()
+        assert route.call_count == 2
+        assert caplog.text.count("rejected the API key") == 1
