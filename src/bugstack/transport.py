@@ -53,6 +53,14 @@ class Transport:
         self._queue: list[dict[str, Any]] = []
         self._queue_lock = threading.Lock()
         self._stop_event = threading.Event()
+        self._rejected_warned = False
+        if not api_key or api_key.strip() in ("undefined", "None", "null"):
+            # Logged whatever ``debug`` says: a missing key is the most common
+            # reason a new install sends nothing, and it is silent otherwise.
+            logger.warning(
+                "[BugStack] No API key: BUGSTACK_API_KEY is empty, so Bugstack "
+                "will reject every event. Set it where your app runs and restart."
+            )
         self._start_worker()
 
     def _start_worker(self) -> None:
@@ -78,6 +86,15 @@ class Transport:
 
             self._stop_event.wait(timeout=0.5)
 
+        # Stopping (atexit, shutdown()): send what is still queued, once each,
+        # so a short-lived process (a script, a cron job, a management
+        # command) does not exit with its error unsent.
+        with self._queue_lock:
+            remaining = self._queue[:]
+            self._queue.clear()
+        for payload in remaining:
+            self._send_with_retry(payload, attempts=1)
+
     def enqueue(self, payload: dict[str, Any]) -> None:
         """Add a payload to the send queue (non-blocking)."""
         with self._queue_lock:
@@ -87,7 +104,18 @@ class Transport:
             elif self._debug:
                 logger.warning("[BugStack] Queue full, dropping event")
 
-    def _send_with_retry(self, payload: dict[str, Any]) -> bool:
+    def _warn_rejected(self, status: int) -> None:
+        """Say once, whatever ``debug`` says, that Bugstack refused the key."""
+        if self._rejected_warned:
+            return
+        self._rejected_warned = True
+        logger.warning(
+            "[BugStack] Bugstack rejected the API key (HTTP %d). Check that "
+            "BUGSTACK_API_KEY matches the key on your Bugstack project page.",
+            status,
+        )
+
+    def _send_with_retry(self, payload: dict[str, Any], attempts: Optional[int] = None) -> bool:
         """Send a payload with exponential backoff retry."""
         httpx = _get_httpx()
 
@@ -97,7 +125,8 @@ class Transport:
             "X-BugStack-SDK-Version": SDK_VERSION,
         }
 
-        for attempt in range(self._max_retries):
+        tries = attempts if attempts is not None else self._max_retries
+        for attempt in range(tries):
             try:
                 with httpx.Client(timeout=self._timeout) as client:
                     response = client.post(
@@ -111,6 +140,11 @@ class Transport:
                         logger.debug("[BugStack] Event sent successfully")
                     return True
 
+                if response.status_code in (401, 403):
+                    # A wrong key stays wrong: retrying only delays the exit.
+                    self._warn_rejected(response.status_code)
+                    return False
+
                 if self._debug:
                     logger.warning(
                         "[BugStack] HTTP %d: %s",
@@ -123,7 +157,7 @@ class Transport:
                     logger.warning("[BugStack] Send failed (attempt %d): %s", attempt + 1, exc)
 
             # Exponential backoff: 1s, 2s, 4s
-            if attempt < self._max_retries - 1:
+            if attempt < tries - 1:
                 delay = 2 ** attempt
                 time.sleep(delay)
 
@@ -155,6 +189,10 @@ class Transport:
                         logger.debug("[BugStack] Event sent successfully (async)")
                     return True
 
+                if response.status_code in (401, 403):
+                    self._warn_rejected(response.status_code)
+                    return False
+
             except Exception as exc:
                 if self._debug:
                     logger.warning(
@@ -167,7 +205,8 @@ class Transport:
         return False
 
     def shutdown(self) -> None:
-        """Stop the worker thread."""
+        """Stop the worker thread after it sends what is still queued."""
         self._stop_event.set()
         if self._worker_thread and self._worker_thread.is_alive():
-            self._worker_thread.join(timeout=2.0)
+            # Room for the final drain: one request per queued event.
+            self._worker_thread.join(timeout=max(2.0, self._timeout + 1.0))
