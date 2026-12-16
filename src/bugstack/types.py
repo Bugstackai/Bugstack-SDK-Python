@@ -32,6 +32,9 @@ class BugStackConfig:
     capture_logging: bool = True
     # Also forward ERROR records that carry no exception, as their message.
     capture_log_messages: bool = False
+    # Send one canary at startup so Bugstack's setup sees the app before any
+    # error happens (hello.py). It never becomes an incident.
+    send_hello: bool = True
 
 
 @dataclass

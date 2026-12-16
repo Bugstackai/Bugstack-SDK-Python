@@ -52,6 +52,7 @@ def init(
     redact_fields: Optional[list[str]] = None,
     capture_logging: bool = True,
     capture_log_messages: bool = False,
+    send_hello: bool = True,
 ) -> BugStackClient:
     """Initialize the BugStack SDK.
 
@@ -77,6 +78,9 @@ def init(
             logger.error("... %s", exc)). On by default.
         capture_log_messages: Also forward ERROR records that carry no
             exception, as their message. Off by default.
+        send_hello: Send one check-in when the SDK starts, so Bugstack's
+            setup shows the app as connected before any error happens. It
+            never becomes an incident. On by default.
 
     Returns:
         The initialized BugStackClient.
@@ -103,6 +107,7 @@ def init(
         redact_fields=redact_fields or [],
         capture_logging=capture_logging,
         capture_log_messages=capture_log_messages,
+        send_hello=send_hello,
     )
 
     _client = BugStackClient(config)

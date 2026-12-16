@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- One check-in when the SDK starts (`send_hello`, on by default), so
+  Bugstack's setup shows the app as connected as soon as it is deployed,
+  instead of waiting for the first real error. It is a canary: Bugstack
+  records that it arrived and nothing else, so it never becomes an incident.
+  Turn it off with `bugstack.init(..., send_hello=False)`.
+
 ### Fixed
 - An error captured just before a short-lived process exits (a script, a cron
   job, a management command) is now sent. Shutdown used to stop the worker

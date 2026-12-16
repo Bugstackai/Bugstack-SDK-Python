@@ -12,6 +12,7 @@ from .fingerprint import (
     format_traceback,
     generate_fingerprint,
 )
+from .hello import hello_payload
 from .integrations import logging_capture
 from .transport import Transport
 from .types import BugStackConfig, EnvironmentInfo, ErrorEvent, RequestContext
@@ -38,6 +39,11 @@ class BugStackClient:
                 max_retries=config.max_retries,
                 debug=config.debug,
             )
+            # One canary at startup: Bugstack's setup turns green on deploy
+            # instead of waiting for the first real error (hello.py).
+            key = (config.api_key or "").strip()
+            if config.send_hello and key and key not in ("undefined", "None", "null"):
+                self._transport.enqueue(hello_payload(key))
 
         # Caught-and-logged errors report through this client
         # (integrations/logging_capture.py).
